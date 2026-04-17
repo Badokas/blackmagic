@@ -84,6 +84,7 @@ if is_firmware_build
 		'efm': 'Energy Micro parts',
 		'gd32': 'GigaDevice parts',
 		'hc32': 'HC32 parts',
+		'hpmicro': 'Hpmicro series parts',
 		'lpc': 'LPC series parts',
 		'mm32': 'MindMotion parts',
 		'nrf': 'nRF series parts',
@@ -250,6 +251,14 @@ target_nxp = declare_dependency(
 	),
 	compile_args: ['-DCONFIG_NXP=1'],
 	dependencies: target_cortexm,
+)
+
+target_hpmicro = declare_dependency(
+	sources: files(
+		'hpm_xpi.c',
+	),
+	compile_args: ['-DCONFIG_HPM=1'],
+	dependencies: target_riscv32,
 )
 
 target_puya = declare_dependency(
@@ -456,6 +465,7 @@ libbmd_target_deps = [
 	target_efm,
 	target_gd32,
 	target_hc32,
+	target_hpmicro,
 	target_lattice,
 	target_lpc,
 	target_mm32,

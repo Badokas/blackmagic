@@ -42,6 +42,7 @@ option(
 		'efm',
 		'gd32',
 		'hc32',
+		'hpmicro',
 		'lattice',
 		'lpc',
 		'mm32',
