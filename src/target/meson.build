@@ -199,7 +199,10 @@ target_efm = declare_dependency(
 )
 
 target_hc32 = declare_dependency(
-	sources: files('hc32l110.c'),
+	sources: files(
+		'hc32f4.c',
+		'hc32l110.c',
+	),
 	compile_args: ['-DCONFIG_HC32=1'],
 	dependencies: target_cortexm,
 )
