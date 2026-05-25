@@ -33,6 +33,7 @@
 #include "target.h"
 #include "target_internal.h"
 #include "cortex.h"
+#include "buffer_utils.h"
 
 /* Flash memory map */
 #define HC32F4_FLASH_BASE        0x00000000U
@@ -161,6 +162,14 @@ bool hc32f4_probe(target_s *const target)
 		return false;
 
 	if (uqid0 == 0xffffffffU && uqid1 == 0xffffffffU && uqid2 == 0xffffffffU)
+		return false;
+
+	/*
+	 * Per the Chinese-language HC32F460 Series Reference Manual (rev 1.71;
+	 * not described in the English version), UQID1[31:24] and UQID2[31:16]
+	 * are reserved fields that must read as all-ones.
+	 */
+	if ((uqid1 & 0xff000000U) != 0xff000000U || (uqid2 & 0xffff0000U) != 0xffff0000U)
 		return false;
 
 	/*
@@ -318,12 +327,40 @@ static bool hc32f4_cmd_uid(target_s *const target, const int argc, const char **
 	(void)argc;
 	(void)argv;
 
-	const uint32_t uqid0 = target_mem32_read32(target, HC32F4_EFM_UQID0);
-	const uint32_t uqid1 = target_mem32_read32(target, HC32F4_EFM_UQID1);
-	const uint32_t uqid2 = target_mem32_read32(target, HC32F4_EFM_UQID2);
-	if (target_check_error(target))
+	char uid_hex[25U] = {0};
+	uint8_t uid_bytes[12U] = {0U};
+
+	/* UQID0..UQID2 are three consecutive 32-bit registers */
+	if (target_mem32_read(target, uid_bytes, HC32F4_EFM_UQID0, 12U))
 		return false;
 
-	tc_printf(target, "0x%08" PRIX32 "%08" PRIX32 "%08" PRIX32 "\n", uqid2, uqid1, uqid0);
+	for (size_t i = 0U; i < 12U; i += 4U) {
+		const uint32_t value = read_le4(uid_bytes, i);
+		snprintf(uid_hex + i * 2U, 9U, "%08" PRIX32, value);
+	}
+	tc_printf(target, "0x%s\n", uid_hex);
+
+	/*
+	 * HC32F4xx EFM UQID layout (only documented in the Chinese-language
+	 * HC32F460 Series Reference Manual, rev 1.71; not described in the English version):
+	 *   bytes [0..5]  : LOT number
+	 *   byte  [6]     : wafer number
+	 *   byte  [7]     : always 0xff
+	 *   byte  [8]     : wafer X coordinate
+	 *   byte  [9]     : wafer Y coordinate
+	 *   bytes [10..11]: always 0xffff
+	 */
+	const uint8_t wafer_number = uid_bytes[6U];
+	const uint8_t wafer_xcoord = uid_bytes[8U];
+	const uint8_t wafer_ycoord = uid_bytes[9U];
+
+	/* Avoid decoding as non-printable characters */
+	for (size_t j = 0U; j < 6U; j++) {
+		if (uid_bytes[j] < 0x20U || uid_bytes[j] >= 0x7fU)
+			return true;
+	}
+
+	tc_printf(target, "Wafer coords X=%u, Y=%u, number %u; Lot number %.6s\n", wafer_xcoord, wafer_ycoord, wafer_number,
+		uid_bytes);
 	return true;
 }
