@@ -566,7 +566,7 @@ static const uint32_t stm32g4_default_options_values[11] = {
 	0xff00ffffU,
 	0xff00fe00U,
 	0xffffffffU,
-	0xffffffffU,
+	0x00ff0000U,
 	0xff00ffffU,
 	0xff00ffffU,
 	0xff00ff00U,
@@ -1161,7 +1161,7 @@ static stm32l4_option_bytes_info_s stm32l4_get_opt_bytes_info(const uint16_t par
  * 0x1fff7820 0x00ff00ff 0x000000ff 0x00ff00ff 0x000000ff 0x007f007f 0xff00ffff
  * 0x1fff7828 0          0          0          0          0x000100ff 0xff00ff00
  * 0x1ffff808 0          0          0x8000ffff 0xffffffff 0x00007fff 0xffffffff
- * 0x1ffff810 0          0          0x8000ffff 0          0x00007fff 0xffffffff
+ * 0x1ffff810 0          0          0x8000ffff 0xffff0000 0x00007fff 0x00ff0000
  * 0x1ffff818 0          0          0x00ff00ff 0          0x00ff00ff 0xff00ffff
  * 0x1ffff820 0          0          0x00ff00ff 0x000000ff 0x00ff00ff 0xff00ffff
  * 0x1ffff828 0          0          0          0          0x000000ff 0xff00ff00
