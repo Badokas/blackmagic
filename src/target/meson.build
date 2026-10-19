@@ -192,7 +192,7 @@ target_efm = declare_dependency(
 	sources: files(
 		'efm32.c',
 		'efm32xg2.c'
-	) + efm32_stub,
+	) + efm32_stub + efm32xg2_stub,
 	compile_args: ['-DCONFIG_EFM32=1'],
 	dependencies: target_cortexm,
 )
