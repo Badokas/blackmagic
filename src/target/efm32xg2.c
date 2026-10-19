@@ -104,6 +104,8 @@
 #define EFM32_XG2_DI_PART    (EFM32_XG2_DI + 0x004U)
 #define EFM32_XG2_DI_MEMINFO (EFM32_XG2_DI + 0x008U)
 #define EFM32_XG2_DI_MSIZE   (EFM32_XG2_DI + 0x00cU)
+#define EFM32_XG2_DI_EUI64L  (EFM32_XG2_DI + 0x048U)
+#define EFM32_XG2_DI_EUI64H  (EFM32_XG2_DI + 0x04cU)
 
 #define EFM32_XG2_DI_PART_FAMILY_SHIFT    24U
 #define EFM32_XG2_DI_PART_FAMILY_MASK     0x3fU
@@ -119,6 +121,9 @@
 #define EFM32_XG2_DI_MSIZE_MASK      0xffffU
 #define EFM32_XG2_DI_MSIZE_RAM_SHIFT 16U
 
+/* The unique number is 40 bits: all of EUI64L and the low byte of EUI64H */
+#define EFM32_XG2_DI_EUI64H_MASK 0xffU
+
 /* Large enough for the longest part number, e.g. EFR32FG23B021, and the terminator */
 #define EFM32_XG2_PART_NUMBER_SIZE 16U
 
@@ -129,6 +134,15 @@ static const uint16_t efm32xg2_flash_write_stub[] = {
 };
 
 #define EFM32_STUB_BUFFER_BASE ALIGN(EFM32_SRAM_BASE + sizeof(efm32xg2_flash_write_stub), 4U)
+
+static bool efm32xg2_cmd_serial(target_s *target, int argc, const char **argv);
+static bool efm32xg2_cmd_efm_info(target_s *target, int argc, const char **argv);
+
+static const command_s efm32xg2_cmd_list[] = {
+	{"serial", efm32xg2_cmd_serial, "Print unique device ID"},
+	{"efm_info", efm32xg2_cmd_efm_info, "Prints information about the device"},
+	{NULL, NULL, NULL},
+};
 
 /* Raw fields decoded from DI_PART */
 typedef struct efm32xg2_device_info_family {
@@ -191,6 +205,17 @@ typedef struct efm32xg2_priv {
  * Helpers that return false on failure, true on success.
  * Note that this is the opposite of functions like target_mem32_write(), which returns false on success.
  */
+
+/* Reads the 40-bit unique number */
+static bool efm32xg2_read_unique(target_s *target, uint64_t *unique)
+{
+	const uint64_t high = target_mem32_read32(target, EFM32_XG2_DI_EUI64H) & EFM32_XG2_DI_EUI64H_MASK;
+	const uint64_t low = target_mem32_read32(target, EFM32_XG2_DI_EUI64L);
+	if (target_check_error(target))
+		return false;
+	*unique = (high << 32U) | low;
+	return true;
+}
 
 /* Reads the EFM32 flash size in kiB */
 static uint16_t efm32xg2_read_flash_size(target_s *target)
@@ -425,6 +450,8 @@ bool efm32xg2_probe(target_s *target)
 	if (user_data_size)
 		efm32xg2_add_flash(target, EFM32_USER_DATA, user_data_size, user_data_page_size);
 
+	target_add_commands(target, efm32xg2_cmd_list, "EFM32");
+
 	return true;
 }
 
@@ -523,4 +550,44 @@ static bool efm32xg2_mass_erase(target_s *const target, platform_timeout_s *cons
 		return false;
 
 	return efm32xg2_msc_disable(target);
+}
+
+/* Reads the 40-bit unique number */
+static bool efm32xg2_cmd_serial(target_s *target, int argc, const char **argv)
+{
+	(void)argc;
+	(void)argv;
+
+	uint64_t unique;
+	if (!efm32xg2_read_unique(target, &unique))
+		return false;
+
+	tc_printf(target, "Unique Number: 0x%08" PRIx32 "%08" PRIx32 "\n", (uint32_t)(unique >> 32U), (uint32_t)unique);
+
+	return true;
+}
+
+/* Prints various information we know about the device */
+static bool efm32xg2_cmd_efm_info(target_s *target, int argc, const char **argv)
+{
+	(void)argc;
+	(void)argv;
+
+	efm32xg2_priv_s *priv_storage = target->target_storage;
+	if (!priv_storage)
+		return false;
+
+	const efm32xg2_device_s *const device = &priv_storage->device;
+
+	const uint16_t flash_kib = efm32xg2_read_flash_size(target);
+	const uint16_t ram_kib = efm32xg2_read_ram_size(target);
+	const uint32_t flash_page_size = efm32xg2_flash_page_size(target);
+
+	char part_number[EFM32_XG2_PART_NUMBER_SIZE];
+	efm32xg2_part_number(part_number, sizeof(part_number), device);
+
+	tc_printf(target, "%sF%u = %s, %uKiB Flash, %" PRIu32 " byte Flash page size, %uKiB RAM\n", part_number, flash_kib,
+		device->family->description, flash_kib, flash_page_size, ram_kib);
+
+	return true;
 }
