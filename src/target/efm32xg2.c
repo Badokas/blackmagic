@@ -76,12 +76,18 @@
 #define EFM32_MSC_BASE      (EFM32_PERIPH_BASE + 0x30000U)
 #define EFM32_MSC_WRITECTRL (EFM32_MSC_BASE + 0x00cU)
 #define EFM32_MSC_WRITECMD  (EFM32_MSC_BASE + 0x010U)
+#define EFM32_MSC_ADDRB     (EFM32_MSC_BASE + 0x014U)
 #define EFM32_MSC_STATUS    (EFM32_MSC_BASE + 0x01cU)
+#define EFM32_MSC_IF        (EFM32_MSC_BASE + 0x020U)
 #define EFM32_MSC_LOCK      (EFM32_MSC_BASE + 0x03cU)
 
 #define EFM32_MSC_WRITECTRL_WREN      (1U << 0U)
+#define EFM32_MSC_WRITECMD_ERASEPAGE  (1U << 1U)
 #define EFM32_MSC_WRITECMD_ERASEMAIN0 (1U << 8U)
 #define EFM32_MSC_STATUS_BUSY         (1U << 0U)
+#define EFM32_MSC_STATUS_LOCKED       (1U << 1U)
+#define EFM32_MSC_STATUS_INVADDR      (1U << 2U)
+#define EFM32_MSC_IF_WRITE            (1U << 1U)
 #define EFM32_MSC_LOCK_LOCKKEY        0x1b71U
 
 /* Clock Management Unit (CMU) registers */
@@ -91,8 +97,9 @@
 
 /* Device Information (DI) area */
 
-#define EFM32_XG2_DI_PART  (EFM32_XG2_DI + 0x004U)
-#define EFM32_XG2_DI_MSIZE (EFM32_XG2_DI + 0x00cU)
+#define EFM32_XG2_DI_PART    (EFM32_XG2_DI + 0x004U)
+#define EFM32_XG2_DI_MEMINFO (EFM32_XG2_DI + 0x008U)
+#define EFM32_XG2_DI_MSIZE   (EFM32_XG2_DI + 0x00cU)
 
 #define EFM32_XG2_DI_PART_FAMILY_SHIFT    24U
 #define EFM32_XG2_DI_PART_FAMILY_MASK     0x3fU
@@ -100,12 +107,23 @@
 #define EFM32_XG2_DI_PART_FAMILYNUM_MASK  0x3fU
 #define EFM32_XG2_DI_PART_DEVICENUM_MASK  0xffffU
 
+/* The flash page size is 2^((PAGESIZE + 10) & 0xff) bytes */
+#define EFM32_XG2_DI_MEMINFO_PAGESIZE_OFFSET 10U
+
 /* Flash size in the low half-word, RAM size in the high half-word, both in kiB */
 #define EFM32_XG2_DI_MSIZE_MASK      0xffffU
 #define EFM32_XG2_DI_MSIZE_RAM_SHIFT 16U
 
 /* Large enough for the longest part number, e.g. EFR32FG23B021, and the terminator */
 #define EFM32_XG2_PART_NUMBER_SIZE 16U
+
+/* Flashloader */
+
+static const uint16_t efm32xg2_flash_write_stub[] = {
+#include "flashstub/efm32xg2.stub"
+};
+
+#define EFM32_STUB_BUFFER_BASE ALIGN(EFM32_SRAM_BASE + sizeof(efm32xg2_flash_write_stub), 4U)
 
 /* Raw fields decoded from DI_PART */
 typedef struct efm32xg2_device_info_family {
@@ -189,6 +207,15 @@ static bool efm32xg2_msc_clock_enable(target_s *target)
 		return true;
 
 	return !target_mem32_write32(target, EFM32_SET(EFM32_CMU_CLKEN1), msc_clken);
+}
+
+/* Reads the EFM32 reported flash page size in bytes. */
+static uint32_t efm32xg2_flash_page_size(target_s *target)
+{
+	const uint8_t mem_info_page_size = target_mem32_read8(target, EFM32_XG2_DI_MEMINFO);
+	/* The addition wraps at 8 bits on purpose: a PAGESIZE of 0xff gives 2^9 = 512 bytes */
+	const uint8_t page_size_exponent = (uint8_t)(mem_info_page_size + EFM32_XG2_DI_MEMINFO_PAGESIZE_OFFSET);
+	return 1U << page_size_exponent;
 }
 
 /* Reads and decodes the DI_PART register (family, family number and device number) */
@@ -287,7 +314,30 @@ static bool efm32xg2_msc_wait_busy(target_s *target, platform_timeout_s *print_p
 
 /* Shared Functions */
 
+static bool efm32xg2_flash_erase(target_flash_s *flash, target_addr_t addr, size_t len);
+static bool efm32xg2_flash_prepare(target_flash_s *flash);
+static bool efm32xg2_flash_done(target_flash_s *flash);
+static bool efm32xg2_flash_write(target_flash_s *flash, target_addr_t dest, const void *src, size_t len);
 static bool efm32xg2_mass_erase(target_s *target, platform_timeout_s *print_progress);
+
+static void efm32xg2_add_flash(target_s *target, target_addr_t addr, size_t length, size_t page_size)
+{
+	target_flash_s *flash = calloc(1, sizeof(*flash));
+	if (!flash) { /* calloc failed: heap exhaustion */
+		DEBUG_ERROR("calloc: failed in %s\n", __func__);
+		return;
+	}
+
+	flash->start = addr;
+	flash->length = length;
+	flash->blocksize = page_size;
+	flash->erase = efm32xg2_flash_erase;
+	flash->prepare = efm32xg2_flash_prepare;
+	flash->done = efm32xg2_flash_done;
+	flash->write = efm32xg2_flash_write;
+	flash->writesize = page_size;
+	target_add_flash(target, flash);
+}
 
 bool efm32xg2_probe(target_s *target)
 {
@@ -327,8 +377,10 @@ bool efm32xg2_probe(target_s *target)
 
 	/* Read memory sizes, convert to bytes */
 	uint16_t flash_kib = efm32xg2_read_flash_size(target);
+	uint32_t flash_size = flash_kib * 1024U;
 	uint16_t ram_kib = efm32xg2_read_ram_size(target);
 	uint32_t ram_size = ram_kib * 1024U;
+	uint32_t flash_page_size = efm32xg2_flash_page_size(target);
 
 	const int result = snprintf(priv_storage->efm32xg2_variant_string, sizeof(priv_storage->efm32xg2_variant_string),
 		"%sF%u %s", part_number, flash_kib, device.family->description);
@@ -338,11 +390,95 @@ bool efm32xg2_probe(target_s *target)
 	/* Setup Target */
 	target->target_options |= TOPT_INHIBIT_NRST;
 	target->driver = priv_storage->efm32xg2_variant_string;
-	DEBUG_INFO("EFM32xG2: Flash %uKiB, RAM %uKiB\n", flash_kib, ram_kib);
+	DEBUG_INFO("EFM32xG2: Flash %uKiB, page %" PRIu32 " bytes, RAM %uKiB\n", flash_kib, flash_page_size, ram_kib);
 
 	target_add_ram32(target, EFM32_SRAM_BASE, ram_size);
+	efm32xg2_add_flash(target, device.family_num->flash_base, flash_size, flash_page_size);
 
 	return true;
+}
+
+/* Erase flash row by row */
+static bool efm32xg2_flash_erase(target_flash_s *flash, const target_addr_t addr, const size_t len)
+{
+	target_s *target = flash->t;
+
+	if (addr % flash->blocksize != 0) {
+		DEBUG_ERROR("EFM32xG2: flash addr is not at block offset\n");
+		return false;
+	}
+
+	if (len != flash->blocksize) {
+		DEBUG_ERROR("EFM32xG2: flash erase size is not equal to blocksize\n");
+		return false;
+	}
+
+	/* Write address of first word in row to erase it */
+	if (target_mem32_write32(target, EFM32_MSC_ADDRB, addr))
+		return false;
+	const uint32_t status = target_mem32_read32(target, EFM32_MSC_STATUS);
+	if (target_check_error(target))
+		return false;
+	if (status & EFM32_MSC_STATUS_INVADDR || status & EFM32_MSC_STATUS_LOCKED)
+		return false;
+
+	/* Issue the erase command */
+	if (target_mem32_write32(target, EFM32_SET(EFM32_MSC_WRITECMD), EFM32_MSC_WRITECMD_ERASEPAGE))
+		return false;
+
+	if (!efm32xg2_msc_wait_busy(target, NULL))
+		return false;
+
+	return true;
+}
+
+/* Write flash page by page */
+static bool efm32xg2_flash_write(target_flash_s *flash, target_addr_t dest, const void *src, size_t len)
+{
+	if (len % 4U != 0) {
+		DEBUG_ERROR("EFM32xG2: write length is not a multiple of the word size\n");
+		return false;
+	}
+
+	uint32_t words_to_write = len / 4U;
+
+	target_s *target = flash->t;
+
+	/* Write flashloader */
+	if (target_mem32_write(target, EFM32_SRAM_BASE, efm32xg2_flash_write_stub, sizeof(efm32xg2_flash_write_stub))) {
+		DEBUG_ERROR("EFM32xG2: failed to write flashloader for 0x%" PRIx32 "\n", (uint32_t)dest);
+		return false;
+	}
+
+	/* Write Buffer */
+	if (target_mem32_write(target, EFM32_STUB_BUFFER_BASE, src, len)) {
+		DEBUG_ERROR("EFM32xG2: failed to write flashloader data for 0x%" PRIx32 "\n", (uint32_t)dest);
+		return false;
+	}
+
+	/* Run flashloader */
+	const bool ret = cortexm_run_stub(target, EFM32_SRAM_BASE, dest, EFM32_STUB_BUFFER_BASE, words_to_write, 0);
+
+	if (!ret) {
+		DEBUG_ERROR("EFM32xG2: failed to run flashloader for 0x%" PRIx32 "\n", (uint32_t)dest);
+#if ENABLE_DEBUG == 1
+		uint32_t msc_if = target_mem32_read32(target, EFM32_MSC_IF);
+		DEBUG_INFO("EFM32xG2: MSC_IF=%08" PRIx32 "\n", msc_if);
+#endif
+		return false;
+	}
+
+	return true;
+}
+
+static bool efm32xg2_flash_prepare(target_flash_s *flash)
+{
+	return efm32xg2_msc_enable(flash->t);
+}
+
+static bool efm32xg2_flash_done(target_flash_s *flash)
+{
+	return efm32xg2_msc_disable(flash->t);
 }
 
 static bool efm32xg2_mass_erase(target_s *const target, platform_timeout_s *const print_progress)
