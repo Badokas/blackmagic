@@ -55,8 +55,175 @@
 #include "target.h"
 #include "target_internal.h"
 
+/* Memory map */
+
+#define EFM32_XG2_DI 0x0fe08000U
+
+/* Device Information (DI) area */
+
+#define EFM32_XG2_DI_PART (EFM32_XG2_DI + 0x004U)
+
+#define EFM32_XG2_DI_PART_FAMILY_SHIFT    24U
+#define EFM32_XG2_DI_PART_FAMILY_MASK     0x3fU
+#define EFM32_XG2_DI_PART_FAMILYNUM_SHIFT 16U
+#define EFM32_XG2_DI_PART_FAMILYNUM_MASK  0x3fU
+#define EFM32_XG2_DI_PART_DEVICENUM_MASK  0xffffU
+
+/* Large enough for the longest part number, e.g. EFR32FG23B021, and the terminator */
+#define EFM32_XG2_PART_NUMBER_SIZE 16U
+
+/* Raw fields decoded from DI_PART */
+typedef struct efm32xg2_device_info_family {
+	uint8_t family;
+	uint8_t familynum;
+	uint16_t devicenum;
+} efm32xg2_device_info_family_s;
+
+/* Family letters of the part number (EFR32FG, EFM32PG, ...), from the DI_PART FAMILY field */
+typedef struct efm32xg2_device_family {
+	uint8_t family_id;       /* Family for device matching */
+	const char *name;        /* Friendly device family name */
+	const char *description; /* Human-readable description */
+} efm32xg2_device_family_s;
+
+/* Series 2 config number of the part number (the 23 in EFR32FG23), from the DI_PART FAMILYNUM field */
+typedef struct efm32xg2_device_family_num {
+	target_addr_t flash_base;
+	uint32_t clken1_bitmask; /* MSC clock enable bit in CMU_CLKEN1, 0 if CMU_CLKEN does not exist */
+	uint8_t family_num;
+} efm32xg2_device_family_num_s;
+
+typedef struct efm32xg2_device {
+	const efm32xg2_device_family_s *family;
+	const efm32xg2_device_family_num_s *family_num;
+	uint16_t device_num;
+} efm32xg2_device_s;
+
+static const efm32xg2_device_family_s efm32xg2_device_family_encoded_list[] = {
+	{0U, "EFR32FG", "Flex Gecko"},
+	{1U, "EFR32MG", "Mighty Gecko"},
+	{2U, "EFR32BG", "Blue Gecko"},
+	{3U, "EFR32ZG", "Z-wave Gecko"},
+	{5U, "EFM32PG", "Pearl Gecko"},
+	{7U, "EFR32MR", "Mighty Gecko RCP"},
+	{8U, "EFR32SG", "Sidewalk Gecko"},
+};
+
+static const efm32xg2_device_family_num_s efm32xg2_device_family_num_list[] = {
+	{0x00000000U, 0U, 21U}, /* no CLKEN */
+	{0x00000000U, (1U << 17U), 22U},
+	{0x08000000U, (1U << 16U), 23U},
+	{0x08000000U, (1U << 16U), 24U},
+	{0x08000000U, (1U << 16U), 25U},
+	{0x08000000U, (1U << 16U), 26U},
+	{0x08000000U, (1U << 17U), 27U},
+	{0x08000000U, (1U << 16U), 28U},
+	{0x08000000U, (1U << 17U), 29U},
+};
+
+/* Per-target state stored by probe */
+typedef struct efm32xg2_priv {
+	char efm32xg2_variant_string[60];
+	efm32xg2_device_s device;
+} efm32xg2_priv_s;
+
+/* Helper functions */
+
+/*
+ * Helpers that return false on failure, true on success.
+ * Note that this is the opposite of functions like target_mem32_write(), which returns false on success.
+ */
+
+/* Reads and decodes the DI_PART register (family, family number and device number) */
+static bool efm32xg2_read_device_info_family(efm32xg2_device_info_family_s *output, target_s *target)
+{
+	const uint32_t part = target_mem32_read32(target, EFM32_XG2_DI_PART);
+
+	if (target_check_error(target))
+		return false;
+
+	output->family = (part >> EFM32_XG2_DI_PART_FAMILY_SHIFT) & EFM32_XG2_DI_PART_FAMILY_MASK;
+	output->familynum = (part >> EFM32_XG2_DI_PART_FAMILYNUM_SHIFT) & EFM32_XG2_DI_PART_FAMILYNUM_MASK;
+	output->devicenum = part & EFM32_XG2_DI_PART_DEVICENUM_MASK;
+	return true;
+}
+
+static const efm32xg2_device_family_s *efm32xg2_find_family(uint8_t family_id)
+{
+	for (size_t i = 0; i < ARRAY_LENGTH(efm32xg2_device_family_encoded_list); i++) {
+		if (efm32xg2_device_family_encoded_list[i].family_id == family_id)
+			return &efm32xg2_device_family_encoded_list[i];
+	}
+	return NULL;
+}
+
+static const efm32xg2_device_family_num_s *efm32xg2_find_family_num(uint8_t familynum)
+{
+	for (size_t i = 0; i < ARRAY_LENGTH(efm32xg2_device_family_num_list); i++) {
+		if (efm32xg2_device_family_num_list[i].family_num == familynum)
+			return &efm32xg2_device_family_num_list[i];
+	}
+	return NULL;
+}
+
+static void efm32xg2_get_device(efm32xg2_device_s *output, efm32xg2_device_info_family_s *family)
+{
+	output->family = efm32xg2_find_family(family->family);
+	output->family_num = efm32xg2_find_family_num(family->familynum);
+	output->device_num = family->devicenum;
+}
+
+/* Formats the part number (e.g. EFR32FG23B021) from the family, family number and device number */
+static int efm32xg2_part_number(char *buffer, size_t size, const efm32xg2_device_s *device)
+{
+	const char letter = (char)('A' + (device->device_num / 1000U));
+	const uint16_t number = device->device_num % 1000U;
+	return snprintf(buffer, size, "%s%u%c%03u", device->family->name, device->family_num->family_num, letter, number);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Shared Functions                                                           */
+/* -------------------------------------------------------------------------- */
+
 bool efm32xg2_probe(target_s *target)
 {
-	(void)target;
-	return false;
+	/*
+	 * Check for a Series 2 EFM32/EFR32 device. Criteria:
+	 * DI_PART FAMILY is one of the known families (e.g. 0 for EFR32FG)
+	 * DI_PART FAMILYNUM is one of the known Series 2 numbers (21 to 29)
+	 */
+	efm32xg2_device_info_family_s family;
+	if (!efm32xg2_read_device_info_family(&family, target))
+		return false;
+
+	efm32xg2_device_s device;
+	efm32xg2_get_device(&device, &family);
+
+	if (device.family == NULL || device.family_num == NULL) {
+		DEBUG_INFO("EFM32xG2: Unrecognised family %" PRIu32 ", family number %" PRIu32 "\n", (uint32_t)family.family,
+			(uint32_t)family.familynum);
+		return false;
+	}
+
+	char part_number[EFM32_XG2_PART_NUMBER_SIZE];
+	efm32xg2_part_number(part_number, sizeof(part_number), &device);
+
+	efm32xg2_priv_s *priv_storage = calloc(1, sizeof(*priv_storage));
+	if (!priv_storage) { /* calloc failed: heap exhaustion */
+		DEBUG_ERROR("calloc: failed in %s\n", __func__);
+		return false;
+	}
+	target->target_storage = priv_storage;
+
+	priv_storage->device = device;
+
+	const int result = snprintf(priv_storage->efm32xg2_variant_string, sizeof(priv_storage->efm32xg2_variant_string),
+		"%s %s", part_number, device.family->description);
+	if (result < 0 || (size_t)result >= sizeof(priv_storage->efm32xg2_variant_string))
+		return false;
+
+	/* Setup Target */
+	target->driver = priv_storage->efm32xg2_variant_string;
+
+	return true;
 }
