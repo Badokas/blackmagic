@@ -56,10 +56,38 @@
 #include "target_internal.h"
 #include "cortexm.h"
 
+/* Register access helpers */
+
+/* Peripheral registers have set/clear aliases at fixed offsets from the register address */
+#define EFM32_ALIAS_SET_OFFSET 0x1000U
+#define EFM32_ALIAS_CLR_OFFSET 0x2000U
+
+#define EFM32_SET(addr) ((addr) + EFM32_ALIAS_SET_OFFSET)
+#define EFM32_CLR(addr) ((addr) + EFM32_ALIAS_CLR_OFFSET)
+
 /* Memory map */
 
-#define EFM32_XG2_DI    0x0fe08000U
-#define EFM32_SRAM_BASE 0x20000000U
+#define EFM32_PERIPH_BASE 0x50000000U
+#define EFM32_XG2_DI      0x0fe08000U
+#define EFM32_SRAM_BASE   0x20000000U
+
+/* Memory System Controller (MSC) registers */
+
+#define EFM32_MSC_BASE      (EFM32_PERIPH_BASE + 0x30000U)
+#define EFM32_MSC_WRITECTRL (EFM32_MSC_BASE + 0x00cU)
+#define EFM32_MSC_WRITECMD  (EFM32_MSC_BASE + 0x010U)
+#define EFM32_MSC_STATUS    (EFM32_MSC_BASE + 0x01cU)
+#define EFM32_MSC_LOCK      (EFM32_MSC_BASE + 0x03cU)
+
+#define EFM32_MSC_WRITECTRL_WREN      (1U << 0U)
+#define EFM32_MSC_WRITECMD_ERASEMAIN0 (1U << 8U)
+#define EFM32_MSC_STATUS_BUSY         (1U << 0U)
+#define EFM32_MSC_LOCK_LOCKKEY        0x1b71U
+
+/* Clock Management Unit (CMU) registers */
+
+#define EFM32_CMU_BASE   (EFM32_PERIPH_BASE + 0x8000U)
+#define EFM32_CMU_CLKEN1 (EFM32_CMU_BASE + 0x068U)
 
 /* Device Information (DI) area */
 
@@ -153,6 +181,16 @@ static uint16_t efm32xg2_read_ram_size(target_s *target)
 	return (target_mem32_read32(target, EFM32_XG2_DI_MSIZE) >> EFM32_XG2_DI_MSIZE_RAM_SHIFT) & EFM32_XG2_DI_MSIZE_MASK;
 }
 
+static bool efm32xg2_msc_clock_enable(target_s *target)
+{
+	efm32xg2_priv_s *priv_storage = (efm32xg2_priv_s *)target->target_storage;
+	uint32_t msc_clken = priv_storage->device.family_num->clken1_bitmask;
+	if (msc_clken == 0)
+		return true;
+
+	return !target_mem32_write32(target, EFM32_SET(EFM32_CMU_CLKEN1), msc_clken);
+}
+
 /* Reads and decodes the DI_PART register (family, family number and device number) */
 static bool efm32xg2_read_device_info_family(efm32xg2_device_info_family_s *output, target_s *target)
 {
@@ -200,9 +238,56 @@ static int efm32xg2_part_number(char *buffer, size_t size, const efm32xg2_device
 	return snprintf(buffer, size, "%s%u%c%03u", device->family->name, device->family_num->family_num, letter, number);
 }
 
-/* -------------------------------------------------------------------------- */
-/* Shared Functions                                                           */
-/* -------------------------------------------------------------------------- */
+static bool efm32xg2_unlock_msc(target_s *target)
+{
+	return !target_mem32_write32(target, EFM32_MSC_LOCK, EFM32_MSC_LOCK_LOCKKEY);
+}
+
+static bool efm32xg2_lock_msc(target_s *target)
+{
+	return !target_mem32_write32(target, EFM32_MSC_LOCK, 0);
+}
+
+/* Enables the MSC clock, unlocks the MSC and sets WREN to enable MSC write and erase functionality */
+static bool efm32xg2_msc_enable(target_s *target)
+{
+	if (!efm32xg2_msc_clock_enable(target))
+		return false;
+
+	if (!efm32xg2_unlock_msc(target))
+		return false;
+
+	/* Set WREN bit to enable MSC write and erase functionality */
+	return !target_mem32_write32(target, EFM32_SET(EFM32_MSC_WRITECTRL), EFM32_MSC_WRITECTRL_WREN);
+}
+
+/* Clears WREN to disable MSC write and erase functionality, then locks the MSC */
+static bool efm32xg2_msc_disable(target_s *target)
+{
+	/* Unset WREN bit to disable MSC write and erase functionality */
+	if (target_mem32_write32(target, EFM32_CLR(EFM32_MSC_WRITECTRL), EFM32_MSC_WRITECTRL_WREN))
+		return false;
+
+	return efm32xg2_lock_msc(target);
+}
+
+/* Waits for the MSC to finish its current operation, printing progress if requested */
+static bool efm32xg2_msc_wait_busy(target_s *target, platform_timeout_s *print_progress)
+{
+	uint32_t status;
+	do {
+		status = target_mem32_read32(target, EFM32_MSC_STATUS);
+		if (target_check_error(target))
+			return false;
+		if (print_progress)
+			target_print_progress(print_progress);
+	} while (status & EFM32_MSC_STATUS_BUSY);
+	return true;
+}
+
+/* Shared Functions */
+
+static bool efm32xg2_mass_erase(target_s *target, platform_timeout_s *print_progress);
 
 bool efm32xg2_probe(target_s *target)
 {
@@ -229,6 +314,7 @@ bool efm32xg2_probe(target_s *target)
 
 	target->attach = cortexm_attach;
 	target->detach = cortexm_detach;
+	target->mass_erase = efm32xg2_mass_erase;
 
 	efm32xg2_priv_s *priv_storage = calloc(1, sizeof(*priv_storage));
 	if (!priv_storage) { /* calloc failed: heap exhaustion */
@@ -257,4 +343,18 @@ bool efm32xg2_probe(target_s *target)
 	target_add_ram32(target, EFM32_SRAM_BASE, ram_size);
 
 	return true;
+}
+
+static bool efm32xg2_mass_erase(target_s *const target, platform_timeout_s *const print_progress)
+{
+	if (!efm32xg2_msc_enable(target))
+		return false;
+
+	if (target_mem32_write32(target, EFM32_SET(EFM32_MSC_WRITECMD), EFM32_MSC_WRITECMD_ERASEMAIN0))
+		return false;
+
+	if (!efm32xg2_msc_wait_busy(target, print_progress))
+		return false;
+
+	return efm32xg2_msc_disable(target);
 }
