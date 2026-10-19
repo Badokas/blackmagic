@@ -190,7 +190,8 @@ target_ch579 = declare_dependency(
 
 target_efm = declare_dependency(
 	sources: files(
-		'efm32.c'
+		'efm32.c',
+		'efm32xg2.c'
 	) + efm32_stub,
 	compile_args: ['-DCONFIG_EFM32=1'],
 	dependencies: target_cortexm,

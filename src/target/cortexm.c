@@ -432,6 +432,7 @@ bool cortexm_probe(adiv5_access_port_s *ap)
 		break;
 	case JEP106_MANUFACTURER_ENERGY_MICRO:
 		PROBE(efm32_probe);
+		PROBE(efm32xg2_probe);
 		break;
 	case JEP106_MANUFACTURER_TEXAS:
 		PROBE(msp432p4_probe);
