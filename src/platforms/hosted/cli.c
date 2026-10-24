@@ -468,6 +468,11 @@ bool scan_for_targets(const bmda_cli_options_s *const opt)
 	if (bmda_swd_scan_targetid(opt->opt_targetid))
 		return true;
 	DEBUG_ERROR("SWD scan failed!\n");
+#if CONFIG_RVSWD
+	if (bmda_rvswd_scan())
+		return true;
+	DEBUG_ERROR("RVSWD scan failed!\n");
+#endif
 	return false;
 }
 
