@@ -54,20 +54,27 @@
 #include "general.h"
 #include "target.h"
 #include "target_internal.h"
+#include "cortexm.h"
 
 /* Memory map */
 
-#define EFM32_XG2_DI 0x0fe08000U
+#define EFM32_XG2_DI    0x0fe08000U
+#define EFM32_SRAM_BASE 0x20000000U
 
 /* Device Information (DI) area */
 
-#define EFM32_XG2_DI_PART (EFM32_XG2_DI + 0x004U)
+#define EFM32_XG2_DI_PART  (EFM32_XG2_DI + 0x004U)
+#define EFM32_XG2_DI_MSIZE (EFM32_XG2_DI + 0x00cU)
 
 #define EFM32_XG2_DI_PART_FAMILY_SHIFT    24U
 #define EFM32_XG2_DI_PART_FAMILY_MASK     0x3fU
 #define EFM32_XG2_DI_PART_FAMILYNUM_SHIFT 16U
 #define EFM32_XG2_DI_PART_FAMILYNUM_MASK  0x3fU
 #define EFM32_XG2_DI_PART_DEVICENUM_MASK  0xffffU
+
+/* Flash size in the low half-word, RAM size in the high half-word, both in kiB */
+#define EFM32_XG2_DI_MSIZE_MASK      0xffffU
+#define EFM32_XG2_DI_MSIZE_RAM_SHIFT 16U
 
 /* Large enough for the longest part number, e.g. EFR32FG23B021, and the terminator */
 #define EFM32_XG2_PART_NUMBER_SIZE 16U
@@ -133,6 +140,18 @@ typedef struct efm32xg2_priv {
  * Helpers that return false on failure, true on success.
  * Note that this is the opposite of functions like target_mem32_write(), which returns false on success.
  */
+
+/* Reads the EFM32 flash size in kiB */
+static uint16_t efm32xg2_read_flash_size(target_s *target)
+{
+	return target_mem32_read32(target, EFM32_XG2_DI_MSIZE) & EFM32_XG2_DI_MSIZE_MASK;
+}
+
+/* Reads the EFM32 RAM size in kiB */
+static uint16_t efm32xg2_read_ram_size(target_s *target)
+{
+	return (target_mem32_read32(target, EFM32_XG2_DI_MSIZE) >> EFM32_XG2_DI_MSIZE_RAM_SHIFT) & EFM32_XG2_DI_MSIZE_MASK;
+}
 
 /* Reads and decodes the DI_PART register (family, family number and device number) */
 static bool efm32xg2_read_device_info_family(efm32xg2_device_info_family_s *output, target_s *target)
@@ -208,6 +227,9 @@ bool efm32xg2_probe(target_s *target)
 	char part_number[EFM32_XG2_PART_NUMBER_SIZE];
 	efm32xg2_part_number(part_number, sizeof(part_number), &device);
 
+	target->attach = cortexm_attach;
+	target->detach = cortexm_detach;
+
 	efm32xg2_priv_s *priv_storage = calloc(1, sizeof(*priv_storage));
 	if (!priv_storage) { /* calloc failed: heap exhaustion */
 		DEBUG_ERROR("calloc: failed in %s\n", __func__);
@@ -217,13 +239,22 @@ bool efm32xg2_probe(target_s *target)
 
 	priv_storage->device = device;
 
+	/* Read memory sizes, convert to bytes */
+	uint16_t flash_kib = efm32xg2_read_flash_size(target);
+	uint16_t ram_kib = efm32xg2_read_ram_size(target);
+	uint32_t ram_size = ram_kib * 1024U;
+
 	const int result = snprintf(priv_storage->efm32xg2_variant_string, sizeof(priv_storage->efm32xg2_variant_string),
-		"%s %s", part_number, device.family->description);
+		"%sF%u %s", part_number, flash_kib, device.family->description);
 	if (result < 0 || (size_t)result >= sizeof(priv_storage->efm32xg2_variant_string))
 		return false;
 
 	/* Setup Target */
+	target->target_options |= TOPT_INHIBIT_NRST;
 	target->driver = priv_storage->efm32xg2_variant_string;
+	DEBUG_INFO("EFM32xG2: Flash %uKiB, RAM %uKiB\n", flash_kib, ram_kib);
+
+	target_add_ram32(target, EFM32_SRAM_BASE, ram_size);
 
 	return true;
 }
