@@ -79,7 +79,7 @@
  *   - option0:
  *       [31:28] Flash probe type
  *         0 - SFDP SDR / 1 - SFDP DDR
- *         2 - 1-4-4 Read (0xEB, 24-bit address) / 3 - 1-2-2 Read(0xBB, 24-bit address)
+ *         2 - 1-4-4 Read (0xeb, 24-bit address) / 3 - 1-2-2 Read(0xbb, 24-bit address)
  *         4 - HyperFLASH 1.8V / 5 - HyperFLASH 3V
  *         6 - OctaBus DDR (SPI -> OPI DDR)
  *         8 - Xccela DDR (SPI -> OPI DDR)
@@ -117,7 +117,7 @@
  *       [11:8] Connection selection
  *         0 - CA_CS0 / 1 - CB_CS0 / 2 - CA_CS0 + CB_CS0 (Two FLASH connected to CA and CB respectively)
  *       [7:0] Drive Strength
- *         0 - Default value 
+ *         0 - Default value
  */
 #define HPM_XPI_OPT1_DEFAULT 0x00000000U
 
