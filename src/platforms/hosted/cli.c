@@ -567,6 +567,13 @@ int cl_execute(bmda_cli_options_s *opt)
 		}
 	}
 
+	/* No supported Flash but some ROM exists */
+	if (flash_regions == 0U && rom_regions > 0U) {
+		target_rom_s *rom = target->rom;
+		opt->opt_flash_start = rom->start;
+		opt->opt_flash_size = rom->length;
+	}
+
 	if (opt->opt_flash_start == 0xffffffffU)
 		opt->opt_flash_start = lowest_flash_start;
 	if (opt->opt_flash_size == 0xffffffffU && opt->opt_mode != BMP_MODE_FLASH_WRITE &&
