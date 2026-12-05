@@ -150,6 +150,8 @@
 #define STM32L4_FLAG_DUAL_BANK 0x80U
 
 /* TODO: add block size constants for other MCUs */
+#define STM32G4_FLASH_DUAL_BLOCK_SIZE   0x00000800U
+#define STM32G4_FLASH_SINGLE_BLOCK_SIZE 0x00001000U
 #define STM32L4_FLASH_DUAL_BLOCK_SIZE   0x00001000U
 #define STM32L4_FLASH_SINGLE_BLOCK_SIZE 0x00002000U
 #define STM32L5_FLASH_DUAL_BLOCK_SIZE   0x00000800U
@@ -932,20 +934,22 @@ static bool stm32l4_attach(target_s *const target)
 		 */
 		if (device->device_id == ID_STM32G43) {
 			const uint32_t bank_len = flash_len * 1024U;
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, 0x0800, UINT32_MAX);
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32G4_FLASH_DUAL_BLOCK_SIZE, UINT32_MAX);
 		} else if (device->device_id == ID_STM32G49) {
 			/* Announce maximum possible flash length on this device */
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, STM32G4_FLASH_SIZE_MAX_CAT4, 0x0800, UINT32_MAX);
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, STM32G4_FLASH_SIZE_MAX_CAT4,
+				STM32G4_FLASH_DUAL_BLOCK_SIZE, UINT32_MAX);
 		} else {
 			if (options & STM32L4_OPTION_DBANK) {
 				const uint32_t bank_len = flash_len * 512U;
+				const uint32_t bank2_base = STM32L4_FLASH_BANK1_BASE + bank_len;
 				stm32l4_add_flash(
-					target, STM32L4_FLASH_BANK1_BASE, bank_len, 0x0800, STM32L4_FLASH_BANK1_BASE + bank_len);
-				stm32l4_add_flash(
-					target, STM32L4_FLASH_BANK1_BASE + bank_len, bank_len, 0x0800, STM32L4_FLASH_BANK1_BASE + bank_len);
+					target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32G4_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+				stm32l4_add_flash(target, bank2_base, bank_len, STM32G4_FLASH_DUAL_BLOCK_SIZE, bank2_base);
 			} else {
 				const uint32_t bank_len = flash_len * 1024U;
-				stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, 0x1000, UINT32_MAX);
+				stm32l4_add_flash(
+					target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32G4_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
 			}
 		}
 	} else if (device->flags & STM32L4_FLAG_DUAL_BANK) {
