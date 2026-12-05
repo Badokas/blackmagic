@@ -61,7 +61,6 @@
 
 /* Memory map constants for STM32L4 */
 #define STM32L4_FLASH_BANK1_BASE    0x08000000U
-#define STM32L4_FLASH_BANK2_BASE    0x08100000U
 #define STM32L5_FLASH_BANK2_BASE    0x08040000U
 #define STM32G4_FLASH_SIZE_MAX_CAT4 (512U * 1024U) // 512kiB
 
@@ -152,7 +151,9 @@
 #define STM32L4_FLAG_DUAL_BANK 0x80U
 
 /* TODO: add block size constants for other MCUs */
-#define STM32U5_FLASH_BLOCK_SIZE 0x2000U
+#define STM32L4_FLASH_DUAL_BLOCK_SIZE   0x00001000U
+#define STM32L4_FLASH_SINGLE_BLOCK_SIZE 0x00002000U
+#define STM32U5_FLASH_BLOCK_SIZE        0x00002000U
 
 /*
  * This first block of devices uses the AP part number, as that matches the DBGMCU
@@ -885,12 +886,16 @@ static bool stm32l4_attach(target_s *const target)
 		else
 			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, 0x1000, UINT32_MAX);
 	} else if (device->family == STM32L4_FAMILY_L4Rx) {
-		/* RM0432 Rev. 2 does not mention 1MiB devices or explain DB1M.*/
+		/* The Flash banking on these parts, when in dual bank mode splits the block size in half but keeps */
+		/* the memory contiguous either way.  */
 		if (options & STM32L4_OPTION_DBANK) {
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, 0x00100000, 0x1000, STM32L4_FLASH_BANK2_BASE);
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK2_BASE, 0x00100000, 0x1000, STM32L4_FLASH_BANK2_BASE);
+			const uint32_t bank_len = flash_len * 512U;
+			const uint32_t bank2_base = STM32L4_FLASH_BANK1_BASE + bank_len;
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32L4_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+			stm32l4_add_flash(target, bank2_base, bank_len, STM32L4_FLASH_DUAL_BLOCK_SIZE, bank2_base);
 		} else
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, 0x00200000, 0x2000, UINT32_MAX);
+			stm32l4_add_flash(
+				target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, STM32L4_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
 	} else if (device->family == STM32L4_FAMILY_L55x) {
 		/* FIXME: Test behaviour on 256kiB devices */
 		if (options & STM32L4_OPTION_DBANK) {
