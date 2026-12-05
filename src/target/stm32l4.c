@@ -61,8 +61,7 @@
 
 /* Memory map constants for STM32L4 */
 #define STM32L4_FLASH_BANK1_BASE    0x08000000U
-#define STM32L5_FLASH_BANK2_BASE    0x08040000U
-#define STM32G4_FLASH_SIZE_MAX_CAT4 (512U * 1024U) // 512kiB
+#define STM32G4_FLASH_SIZE_MAX_CAT4 (512U * 1024U) // 512KiB
 
 /* Flash Program ad Erase Controller Register Map */
 #define STM32L4_FPEC_BASE 0x40022000U
@@ -153,6 +152,8 @@
 /* TODO: add block size constants for other MCUs */
 #define STM32L4_FLASH_DUAL_BLOCK_SIZE   0x00001000U
 #define STM32L4_FLASH_SINGLE_BLOCK_SIZE 0x00002000U
+#define STM32L5_FLASH_DUAL_BLOCK_SIZE   0x00000800U
+#define STM32L5_FLASH_SINGLE_BLOCK_SIZE 0x00001000U
 #define STM32U5_FLASH_BLOCK_SIZE        0x00002000U
 #define STM32WBxx_FLASH_BLOCK_SIZE      0x00001000U
 #define STM32WB1x_FLASH_BLOCK_SIZE      0x00000800U
@@ -912,19 +913,22 @@ static bool stm32l4_attach(target_s *const target)
 			stm32l4_add_flash(
 				target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, STM32L4_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
 	} else if (device->family == STM32L4_FAMILY_L55x) {
-		/* FIXME: Test behaviour on 256kiB devices */
+		/* FIXME: Test behaviour on 256KiB devices */
 		if (options & STM32L4_OPTION_DBANK) {
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, 0x00040000, 0x0800, STM32L5_FLASH_BANK2_BASE);
-			stm32l4_add_flash(target, STM32L5_FLASH_BANK2_BASE, 0x00040000, 0x0800, STM32L5_FLASH_BANK2_BASE);
+			const uint32_t bank_len = flash_len * 512U;
+			const uint32_t bank2_base = STM32L4_FLASH_BANK1_BASE + bank_len;
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32L5_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+			stm32l4_add_flash(target, bank2_base, bank_len, STM32L5_FLASH_DUAL_BLOCK_SIZE, bank2_base);
 		} else
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, 0x00080000, 0x0800, UINT32_MAX);
+			stm32l4_add_flash(
+				target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, STM32L5_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
 	} else if (device->family == STM32L4_FAMILY_G4xx) {
 		/*
 		 * RM0440 describes G43x/G44x as Category 2, G47x/G48x as Category 3 and G49x/G4Ax as Category 4 devices
-		 * Cat 2 is always 128kiB with 2kiB pages, single bank
-		 * Cat 3 is dual bank with an option bit to choose single 512kiB bank with 4kiB pages or
-		 *     dual bank as 2x256kiB with 2kiB pages
-		 * Cat 4 is single bank with up to 512kiB of 2kiB pages
+		 * Cat 2 is always 128KiB with 2KiB pages, single bank
+		 * Cat 3 is dual bank with an option bit to choose single 512KiB bank with 4KiB pages or
+		 *     dual bank as 2x256KiB with 2KiB pages
+		 * Cat 4 is single bank with up to 512KiB of 2KiB pages
 		 */
 		if (device->device_id == ID_STM32G43) {
 			const uint32_t bank_len = flash_len * 1024U;
