@@ -398,6 +398,17 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
 	{
+		.device_id = ID_STM32L4P,
+		.family = STM32L4_FAMILY_L4Rx,
+		.designator = "STM32L4Ox",
+		.sram1 = 128U,
+		.sram2 = 64U,
+		.sram3 = 128U,
+		.flags = 3U | STM32L4_FLAG_DUAL_BANK,
+		.flash_regs_map = stm32l4_flash_regs_map,
+		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
+	},
+	{
 		.device_id = ID_STM32G43,
 		.family = STM32L4_FAMILY_G4xx,
 		.designator = "STM32G43",
