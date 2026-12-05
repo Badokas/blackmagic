@@ -896,14 +896,16 @@ static bool stm32l4_attach(target_s *const target)
 	const uint32_t options = stm32l4_flash_read32(target, STM32L4_FPEC_OPTION);
 
 	/* Now we have a base RAM map, rebuild the Flash map */
-	if (device->family == STM32L4_FAMILY_WBxx) {
+	switch (device->family) {
+	case STM32L4_FAMILY_WBxx:
 		if (device->device_id == ID_STM32WB1x)
 			stm32l4_add_flash(
 				target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, STM32WB1x_FLASH_BLOCK_SIZE, UINT32_MAX);
 		else
 			stm32l4_add_flash(
 				target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, STM32WBxx_FLASH_BLOCK_SIZE, UINT32_MAX);
-	} else if (device->family == STM32L4_FAMILY_L4Rx) {
+		break;
+	case STM32L4_FAMILY_L4Rx:
 		/* The Flash banking on these parts, when in dual bank mode splits the block size in half but keeps */
 		/* the memory contiguous either way.  */
 		if (options & STM32L4_OPTION_DBANK) {
@@ -914,7 +916,8 @@ static bool stm32l4_attach(target_s *const target)
 		} else
 			stm32l4_add_flash(
 				target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, STM32L4_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
-	} else if (device->family == STM32L4_FAMILY_L55x) {
+		break;
+	case STM32L4_FAMILY_L55x:
 		/* FIXME: Test behaviour on 256KiB devices */
 		if (options & STM32L4_OPTION_DBANK) {
 			const uint32_t bank_len = flash_len * 512U;
@@ -924,7 +927,8 @@ static bool stm32l4_attach(target_s *const target)
 		} else
 			stm32l4_add_flash(
 				target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, STM32L5_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
-	} else if (device->family == STM32L4_FAMILY_G4xx) {
+		break;
+	case STM32L4_FAMILY_G4xx:
 		/*
 		 * RM0440 describes G43x/G44x as Category 2, G47x/G48x as Category 3 and G49x/G4Ax as Category 4 devices
 		 * Cat 2 is always 128KiB with 2KiB pages, single bank
@@ -952,26 +956,30 @@ static bool stm32l4_attach(target_s *const target)
 					target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32G4_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
 			}
 		}
-	} else if (device->flags & STM32L4_FLAG_DUAL_BANK) {
-		if (options & STM32L4_OPTION_DUALBANK) {
-			const uint32_t bank_len = flash_len * 512U;
-			if (device->family == STM32L4_FAMILY_U5xx) {
-				stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32U5_FLASH_BLOCK_SIZE,
-					STM32L4_FLASH_BANK1_BASE + bank_len);
-				stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE + bank_len, bank_len, STM32U5_FLASH_BLOCK_SIZE,
-					STM32L4_FLASH_BANK1_BASE + bank_len);
+		break;
+	default:
+		if (device->flags & STM32L4_FLAG_DUAL_BANK) {
+			if (options & STM32L4_OPTION_DUALBANK) {
+				const uint32_t bank_len = flash_len * 512U;
+				if (device->family == STM32L4_FAMILY_U5xx) {
+					stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32U5_FLASH_BLOCK_SIZE,
+						STM32L4_FLASH_BANK1_BASE + bank_len);
+					stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE + bank_len, bank_len, STM32U5_FLASH_BLOCK_SIZE,
+						STM32L4_FLASH_BANK1_BASE + bank_len);
+				} else {
+					stm32l4_add_flash(
+						target, STM32L4_FLASH_BANK1_BASE, bank_len, 0x0800, STM32L4_FLASH_BANK1_BASE + bank_len);
+					stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE + bank_len, bank_len, 0x0800,
+						STM32L4_FLASH_BANK1_BASE + bank_len);
+				}
 			} else {
-				stm32l4_add_flash(
-					target, STM32L4_FLASH_BANK1_BASE, bank_len, 0x0800, STM32L4_FLASH_BANK1_BASE + bank_len);
-				stm32l4_add_flash(
-					target, STM32L4_FLASH_BANK1_BASE + bank_len, bank_len, 0x0800, STM32L4_FLASH_BANK1_BASE + bank_len);
+				const uint32_t bank_len = flash_len * 1024U;
+				stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, 0x0800, UINT32_MAX);
 			}
-		} else {
-			const uint32_t bank_len = flash_len * 1024U;
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, 0x0800, UINT32_MAX);
-		}
-	} else
-		stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, 0x800, UINT32_MAX);
+		} else
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, 0x800, UINT32_MAX);
+		break;
+	}
 
 	/* On STM32G47x SoC, Cortex-M4F allows SRAM access without halting */
 	if (device->device_id == ID_STM32G47)
