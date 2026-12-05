@@ -154,6 +154,8 @@
 #define STM32L4_FLASH_DUAL_BLOCK_SIZE   0x00001000U
 #define STM32L4_FLASH_SINGLE_BLOCK_SIZE 0x00002000U
 #define STM32U5_FLASH_BLOCK_SIZE        0x00002000U
+#define STM32WBxx_FLASH_BLOCK_SIZE      0x00001000U
+#define STM32WB1x_FLASH_BLOCK_SIZE      0x00000800U
 
 /*
  * This first block of devices uses the AP part number, as that matches the DBGMCU
@@ -893,9 +895,11 @@ static bool stm32l4_attach(target_s *const target)
 	/* Now we have a base RAM map, rebuild the Flash map */
 	if (device->family == STM32L4_FAMILY_WBxx) {
 		if (device->device_id == ID_STM32WB1x)
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, 0x0800, UINT32_MAX);
+			stm32l4_add_flash(
+				target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, STM32WB1x_FLASH_BLOCK_SIZE, UINT32_MAX);
 		else
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, 0x1000, UINT32_MAX);
+			stm32l4_add_flash(
+				target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, STM32WBxx_FLASH_BLOCK_SIZE, UINT32_MAX);
 	} else if (device->family == STM32L4_FAMILY_L4Rx) {
 		/* The Flash banking on these parts, when in dual bank mode splits the block size in half but keeps */
 		/* the memory contiguous either way.  */
