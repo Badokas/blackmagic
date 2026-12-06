@@ -62,6 +62,11 @@
 /* Memory map constants for STM32L4 */
 #define STM32L4_FLASH_BANK1_BASE    0x08000000U
 #define STM32G4_FLASH_SIZE_MAX_CAT4 (512U * 1024U) // 512KiB
+#define STM32Ux_SRAM1_BASE          0x0a000000U
+#define STM32L4_SRAM1_BASE          0x20000000U
+#define STM32L4_SRAM2_BASE          0x10000000U
+#define STM32U5_SRAM4_BASE          0x28000000U
+#define STM32U5_SRAM4_SIZE          0x00004000U
 
 /* Flash Program ad Erase Controller Register Map */
 #define STM32L4_FPEC_BASE 0x40022000U
@@ -870,13 +875,13 @@ bool stm32l4_probe(target_s *const target)
 	/* Build the RAM map */
 	if (device->family == STM32L4_FAMILY_L55x || device->family == STM32L4_FAMILY_U5xx ||
 		device->family == STM32L4_FAMILY_U3xx)
-		target_add_ram32(target, 0x0a000000, (device->sram1 + device->sram2) * 1024U);
+		target_add_ram32(target, STM32Ux_SRAM1_BASE, (device->sram1 + device->sram2) * 1024U);
 	else
-		target_add_ram32(target, 0x10000000, device->sram2 * 1024U);
-	target_add_ram32(target, 0x20000000, stm32l4_main_sram_length(target));
+		target_add_ram32(target, STM32L4_SRAM2_BASE, device->sram2 * 1024U);
+	target_add_ram32(target, STM32L4_SRAM1_BASE, stm32l4_main_sram_length(target));
 	/* Every STM32U5xx has 16 KiB of SRAM4 in SmartRun domain */
 	if (device->family == STM32L4_FAMILY_U5xx)
-		target_add_ram32(target, 0x28000000, 16384U);
+		target_add_ram32(target, STM32U5_SRAM4_BASE, STM32U5_SRAM4_SIZE);
 
 	const uint16_t flash_len = stm32l4_read_flash_size(target);
 	const uint32_t options = stm32l4_flash_read32(target, STM32L4_FPEC_OPTION);
