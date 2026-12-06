@@ -282,7 +282,7 @@ typedef struct stm32l4_device_info {
 	uint16_t device_id;
 	stm32l4_family_e family;
 	const uint32_t *flash_regs_map;
-	const uint32_t flash_size_reg;
+	uint32_t flash_size_reg;
 } stm32l4_device_info_s;
 
 typedef struct stm32l4_flash {
@@ -297,7 +297,7 @@ typedef struct stm32l4_priv {
 typedef struct stm32l4_option_bytes_info {
 	const uint8_t *offsets;
 	const uint32_t *default_values;
-	const uint8_t word_count;
+	uint8_t word_count;
 } stm32l4_option_bytes_info_s;
 
 typedef enum stm32l4_flash_reg {
