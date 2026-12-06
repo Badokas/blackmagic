@@ -67,6 +67,8 @@
 #define STM32L4_SRAM2_BASE          0x10000000U
 #define STM32U5_SRAM4_BASE          0x28000000U
 #define STM32U5_SRAM4_SIZE          0x00004000U
+#define STM32U5_OTP_BASE            0x0bfa0000U
+#define STM32U5_OTP_SIZE            0x00000200U
 
 /* Flash Program ad Erase Controller Register Map */
 #define STM32L4_FPEC_BASE 0x40022000U
@@ -247,12 +249,14 @@
 static bool stm32l4_cmd_erase_bank1(target_s *target, int argc, const char **argv);
 static bool stm32l4_cmd_erase_bank2(target_s *target, int argc, const char **argv);
 static bool stm32l4_cmd_option(target_s *target, int argc, const char **argv);
+static bool stm32l4_cmd_otp(target_s *target, int argc, const char **argv);
 static bool stm32l4_cmd_uid(target_s *target, int argc, const char **argv);
 
 const command_s stm32l4_cmd_list[] = {
-	{"erase_bank1", stm32l4_cmd_erase_bank1, "Erase entire bank1 flash memory"},
-	{"erase_bank2", stm32l4_cmd_erase_bank2, "Erase entire bank2 flash memory"},
+	{"erase_bank1", stm32l4_cmd_erase_bank1, "Erase entire bank1 Flash memory"},
+	{"erase_bank2", stm32l4_cmd_erase_bank2, "Erase entire bank2 Flash memory"},
 	{"option", stm32l4_cmd_option, "Manipulate option bytes"},
+	{"otp", stm32l4_cmd_otp, "Program OTP memory slots"},
 	{"uid", stm32l4_cmd_uid, "Print unique device ID"},
 	{NULL, NULL, NULL},
 };
@@ -685,7 +689,7 @@ static void stm32l5_flash_enable(target_s *const target)
 	target_mem32_write32(target, STM32L5_PWR_CR1, pwr_ctrl1);
 }
 
-/* stm32u3 needs to be put in VOS 1 after reset in order to flash */
+/* STM32U3 needs to be put in VOS 1 after reset in order to flash */
 static bool stm32u3_enter_flash_mode(target_s *target)
 {
 	/* Reset target on flash command */
@@ -1242,6 +1246,65 @@ static bool stm32l4_cmd_option(target_s *const target, const int argc, const cha
 		tc_printf(target, "0x%08" PRIX32 ": 0x%08" PRIX32 "\n", addr, val);
 	}
 	return true;
+}
+
+/* Program an OTP slot with a value */
+static bool stm32l4_cmd_otp(target_s *const target, const int argc, const char **const argv)
+{
+	/* Only the STM32U5 parts are supported for now */
+	if (target->part_id != ID_STM32U535 && target->part_id != ID_STM32U575 && target->part_id != ID_STM32U59x &&
+		target->part_id != ID_STM32U5Fx) {
+		tc_printf(target, "OTP programming not implemented\n");
+		return false;
+	}
+
+	/* We're on a supported part, fantastic - now see if we've got enough arguments */
+	if (argc != 6) {
+		tc_printf(target, "usage: monitor otp <slot> <value1> <value2> <value3> <value4>\n");
+		return false;
+	}
+
+	/* Extract the slot number to write */
+	const uint32_t slot = strtoul(argv[1], NULL, 0);
+	/* Along with the 4 u32's */
+	const uint32_t value[4] = {
+		strtoul(argv[2], NULL, 0),
+		strtoul(argv[3], NULL, 0),
+		strtoul(argv[4], NULL, 0),
+		strtoul(argv[5], NULL, 0),
+	};
+	/* Validate and convert the slot number into an OTP Flash address */
+	if (slot >= 32) {
+		tc_printf(target, "Cannot program beyond OTP area\n");
+		return false;
+	}
+	const target_addr32_t address = STM32U5_OTP_BASE + (slot * 16U);
+
+	/* Unlock the FPEC for OTP programming */
+	stm32l4_flash_unlock(target);
+	/* Wait for the operation to complete and report any errors */
+	if (!stm32l4_flash_busy_wait(target, NULL)) {
+		tc_printf(target, "Unlocking failed\n");
+		return false;
+	}
+	stm32l4_flash_write32(target, STM32L4_FPEC_STATUS, stm32l4_flash_read32(target, STM32L4_FPEC_STATUS));
+
+	/* Kick off the programming operation */
+	stm32l4_flash_write32(target, STM32L4_FPEC_CTRL, STM32L4_FPEC_CTRL_PROGRAM);
+	target_mem32_write(target, address, value, sizeof(value));
+
+	/* Wait for the operation and turn off programming after */
+	const bool result = stm32l4_flash_busy_wait(target, NULL);
+	stm32l4_flash_write32(target, STM32L4_FPEC_CTRL, STM32L4_FPEC_CTRL_LOCK);
+
+	if (result) {
+		/* Display that it succeeded */
+		tc_printf(target, "Programming compete\n");
+	} else {
+		/* Dislay that it failed */
+		tc_printf(target, "Programming failed\n");
+	}
+	return result;
 }
 
 /* Read and decode Unique Device ID register of L4 and G4 */
