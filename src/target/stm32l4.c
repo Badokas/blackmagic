@@ -888,12 +888,6 @@ bool stm32l4_probe(target_s *const target)
 
 	/* Now we have a base RAM map, build the Flash map */
 	switch (device->family) {
-	case STM32L4_FAMILY_WBxx:
-		if (device->device_id == ID_STM32WB1x)
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32WB1x_FLASH_BLOCK_SIZE, UINT32_MAX);
-		else
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32WBxx_FLASH_BLOCK_SIZE, UINT32_MAX);
-		break;
 	case STM32L4_FAMILY_L4Rx:
 		/* The Flash banking on these parts, when in dual bank mode splits the block size in half but keeps */
 		/* the memory contiguous either way.  */
@@ -941,6 +935,15 @@ bool stm32l4_probe(target_s *const target)
 					target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32G4_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
 		}
 		break;
+	case STM32L4_FAMILY_U3xx:
+		if (options & STM32L4_OPTION_DUALBANK) {
+			const uint32_t bank_len = flash_len / 2U;
+			const uint32_t bank2_base = STM32L4_FLASH_BANK1_BASE + bank_len;
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32U3_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+			stm32l4_add_flash(target, bank2_base, bank_len, STM32U3_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+		} else
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32U3_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
+		break;
 	case STM32L4_FAMILY_U5xx:
 		if (options & STM32L4_OPTION_DUALBANK) {
 			const uint32_t bank_len = flash_len / 2U;
@@ -950,18 +953,15 @@ bool stm32l4_probe(target_s *const target)
 		} else
 			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32U5_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
 		break;
+	case STM32L4_FAMILY_WBxx:
+		if (device->device_id == ID_STM32WB1x)
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32WB1x_FLASH_BLOCK_SIZE, UINT32_MAX);
+		else
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32WBxx_FLASH_BLOCK_SIZE, UINT32_MAX);
+		break;
 	case STM32L4_FAMILY_L4xx:
 	case STM32L4_FAMILY_WLxx:
 		stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32L4_FLASH_BLOCK_SIZE, UINT32_MAX);
-		break;
-	case STM32L4_FAMILY_U3xx:
-		if (options & STM32L4_OPTION_DUALBANK) {
-			const uint32_t bank_len = flash_len / 2U;
-			const uint32_t bank2_base = STM32L4_FLASH_BANK1_BASE + bank_len;
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32U3_FLASH_DUAL_BLOCK_SIZE, bank2_base);
-			stm32l4_add_flash(target, bank2_base, bank_len, STM32U3_FLASH_DUAL_BLOCK_SIZE, bank2_base);
-		} else
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32U3_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
 		break;
 	}
 
