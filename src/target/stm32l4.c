@@ -152,8 +152,6 @@
 #define STM32U3_PWR_VOSR_R2EN      (1 << 1U)
 #define STM32U3_PWR_VOSR_R1RDY     (1 << 16U)
 
-#define STM32L4_FLAG_DUAL_BANK 0x80U
-
 /* TODO: add block size constants for other MCUs */
 #define STM32G4_FLASH_DUAL_BLOCK_SIZE   0x00000800U
 #define STM32G4_FLASH_SINGLE_BLOCK_SIZE 0x00001000U
@@ -276,17 +274,11 @@ typedef enum stm32l4_family {
 	STM32L4_FAMILY_U3xx,
 } stm32l4_family_e;
 
-/*
- * XXX: Recommend augmenting this structure with flash block size,
- * which would get rid of the hard-coded magic numbers in
- * stm32l4_attach, but I have not implemented that yet
- */
 typedef struct stm32l4_device_info {
 	const char *designator;
 	uint16_t sram1; /* Normal SRAM mapped at 0x20000000 */
 	uint16_t sram2; /* SRAM at 0x10000000, mapped after sram1 (not L47) */
 	uint16_t sram3; /* SRAM mapped after SRAM1 and SRAM2 */
-	uint8_t flags;  /* Only STM32L4_FLAG_DUAL_BANK is evaluated for now. */
 	uint16_t device_id;
 	stm32l4_family_e family;
 	const uint32_t *flash_regs_map;
@@ -356,7 +348,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32L41x",
 		.sram1 = 32U,
 		.sram2 = 8U,
-		.flags = 2U,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -366,7 +357,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32L43x",
 		.sram1 = 48U,
 		.sram2 = 16U,
-		.flags = 2U,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -376,7 +366,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32L45x",
 		.sram1 = 128U,
 		.sram2 = 32U,
-		.flags = 2U,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -386,7 +375,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32L47x",
 		.sram1 = 96U,
 		.sram2 = 32U,
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -396,7 +384,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32L49x",
 		.sram1 = 256U,
 		.sram2 = 64U,
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -407,7 +394,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.sram1 = 192U,
 		.sram2 = 64U,
 		.sram3 = 384U,
-		.flags = 3U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -418,7 +404,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.sram1 = 128U,
 		.sram2 = 64U,
 		.sram3 = 128U,
-		.flags = 3U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -437,7 +422,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32G47",
 		.sram1 = 96U, /* SRAM1 and SRAM2 are mapped continuous */
 		.sram2 = 32U, /* CCM SRAM is mapped as per SRAM2 on G4 */
-		.flags = 2U,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -447,7 +431,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32G49",
 		.sram1 = 96U, /* SRAM1 and SRAM2 are mapped continuously */
 		.sram2 = 16U, /* CCM SRAM is mapped as per SRAM2 on G4 */
-		.flags = 2U,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -457,7 +440,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32L55",
 		.sram1 = 192U, /* SRAM1 and SRAM2 are mapped continuous */
 		.sram2 = 64U,
-		.flags = 2U,
 		.flash_regs_map = stm32l5_flash_regs_map,
 		.flash_size_reg = STM32L5_FLASH_SIZE_REG,
 	},
@@ -466,7 +448,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.family = STM32L4_FAMILY_U5xx,
 		.designator = "STM32U535/545",
 		.sram1 = 192U + 64U, /* SRAM1+2 continuous */
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l5_flash_regs_map,
 		.flash_size_reg = STM32U5_FLASH_SIZE_REG,
 	},
@@ -475,7 +456,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.family = STM32L4_FAMILY_U5xx,
 		.designator = "STM32U575/585",
 		.sram1 = 192U + 64U + 512U, /* SRAM1+2+3 continuous */
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l5_flash_regs_map,
 		.flash_size_reg = STM32U5_FLASH_SIZE_REG,
 	},
@@ -484,7 +464,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.family = STM32L4_FAMILY_U5xx,
 		.designator = "STM32U59x/5Ax",
 		.sram1 = 786U + 64U + 832U + 832U, /* SRAM1+2+3+5 continuous */
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l5_flash_regs_map,
 		.flash_size_reg = STM32U5_FLASH_SIZE_REG,
 	},
@@ -493,7 +472,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.family = STM32L4_FAMILY_U5xx,
 		.designator = "STM32U5Fx/5Gx",
 		.sram1 = 786U + 64U + 832U + 832U + 512U, /* SRAM1+2+3+5+6 continuous */
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l5_flash_regs_map,
 		.flash_size_reg = STM32U5_FLASH_SIZE_REG,
 	},
@@ -503,7 +481,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32WLxx",
 		.sram1 = 32U,
 		.sram2 = 32U,
-		.flags = 2U,
 		.flash_regs_map = stm32wl_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -513,7 +490,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32WB35/55",
 		.sram1 = 192U,
 		.sram2 = 64U,
-		.flags = 2U,
 		.flash_regs_map = stm32wb_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -523,7 +499,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32WB1x",
 		.sram1 = 12U,
 		.sram2 = 36U,
-		.flags = 2U,
 		.flash_regs_map = stm32wb_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -532,7 +507,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.family = STM32L4_FAMILY_U3xx,
 		.designator = "STM32U3B5/3C5",
 		.sram1 = 192U + 64U + 320U, /* SRAM1+2+3 continuous */
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l5_flash_regs_map,
 		.flash_size_reg = STM32U5_FLASH_SIZE_REG,
 	},
@@ -541,7 +515,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.family = STM32L4_FAMILY_U3xx,
 		.designator = "STM32U356/366",
 		.sram1 = 128U + 64U, /* SRAM1+2 continuous */
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l5_flash_regs_map,
 		.flash_size_reg = STM32U5_FLASH_SIZE_REG,
 	},
@@ -550,7 +523,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.family = STM32L4_FAMILY_U3xx,
 		.designator = "STM32U375/385",
 		.sram1 = 192U + 64U, /* SRAM1+2 continuous */
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l5_flash_regs_map,
 		.flash_size_reg = STM32U5_FLASH_SIZE_REG,
 	},
