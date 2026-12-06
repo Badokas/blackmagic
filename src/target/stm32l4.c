@@ -860,32 +860,14 @@ bool stm32l4_probe(target_s *const target)
 		target->enter_flash_mode = stm32u3_enter_flash_mode;
 		target->target_options |= TOPT_NON_HALTING_MEM_IO;
 		break;
+	case ID_STM32G47:
+		target->target_options |= TOPT_NON_HALTING_MEM_IO;
+		break;
 	default:
 		break;
 	}
 
-	target->mass_erase = stm32l4_mass_erase;
-	target_add_commands(target, stm32l4_cmd_list, device->designator);
-	return true;
-}
-
-static bool stm32l4_attach(target_s *const target)
-{
-	/*
-	 * Try to attach to the part, and then ensure that the WDTs + WFI and WFE
-	 * instructions can't cause problems (this is duplicated as it's undone by detach.)
-	 */
-	if (!cortexm_attach(target) || !stm32l4_configure_dbgmcu(target, NULL))
-		return false;
-
-	/* Extract the device structure from the priv storage and enable the Flash if on an L55 part */
-	const stm32l4_device_info_s *const device = ((stm32l4_priv_s *)target->target_storage)->device;
-	if (device->family == STM32L4_FAMILY_L55x)
-		stm32l5_flash_enable(target);
-
-	/* Free any previously built memory map */
-	target_mem_map_free(target);
-	/* And rebuild the RAM map */
+	/* Build the RAM map */
 	if (device->family == STM32L4_FAMILY_L55x || device->family == STM32L4_FAMILY_U5xx ||
 		device->family == STM32L4_FAMILY_U3xx)
 		target_add_ram32(target, 0x0a000000, (device->sram1 + device->sram2) * 1024U);
@@ -899,7 +881,7 @@ static bool stm32l4_attach(target_s *const target)
 	const uint16_t flash_len = stm32l4_read_flash_size(target);
 	const uint32_t options = stm32l4_flash_read32(target, STM32L4_FPEC_OPTION);
 
-	/* Now we have a base RAM map, rebuild the Flash map */
+	/* Now we have a base RAM map, build the Flash map */
 	switch (device->family) {
 	case STM32L4_FAMILY_WBxx:
 		if (device->device_id == ID_STM32WB1x)
@@ -989,9 +971,24 @@ static bool stm32l4_attach(target_s *const target)
 		break;
 	}
 
-	/* On STM32G47x SoC, Cortex-M4F allows SRAM access without halting */
-	if (device->device_id == ID_STM32G47)
-		target->target_options |= TOPT_NON_HALTING_MEM_IO;
+	target->mass_erase = stm32l4_mass_erase;
+	target_add_commands(target, stm32l4_cmd_list, device->designator);
+	return true;
+}
+
+static bool stm32l4_attach(target_s *const target)
+{
+	/*
+	 * Try to attach to the part, and then ensure that the WDTs + WFI and WFE
+	 * instructions can't cause problems (this is duplicated as it's undone by detach.)
+	 */
+	if (!cortexm_attach(target) || !stm32l4_configure_dbgmcu(target, NULL))
+		return false;
+
+	/* Extract the device structure from the priv storage and enable the Flash if on an L55 part */
+	const stm32l4_device_info_s *const device = ((stm32l4_priv_s *)target->target_storage)->device;
+	if (device->family == STM32L4_FAMILY_L55x)
+		stm32l5_flash_enable(target);
 
 	/* Clear all errors in the status register. */
 	stm32l4_flash_write32(target, STM32L4_FPEC_STATUS, stm32l4_flash_read32(target, STM32L4_FPEC_STATUS));
