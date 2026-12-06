@@ -156,7 +156,8 @@
 #define STM32L4_FLASH_SINGLE_BLOCK_SIZE 0x00002000U
 #define STM32L5_FLASH_DUAL_BLOCK_SIZE   0x00000800U
 #define STM32L5_FLASH_SINGLE_BLOCK_SIZE 0x00001000U
-#define STM32U5_FLASH_BLOCK_SIZE        0x00002000U
+#define STM32U5_FLASH_DUAL_BLOCK_SIZE   0x00002000U
+#define STM32U5_FLASH_SINGLE_BLOCK_SIZE 0x00004000U /* Guessed from the behaviour of the other parts */
 #define STM32WBxx_FLASH_BLOCK_SIZE      0x00001000U
 #define STM32WB1x_FLASH_BLOCK_SIZE      0x00000800U
 
@@ -957,21 +958,25 @@ static bool stm32l4_attach(target_s *const target)
 			}
 		}
 		break;
+	case STM32L4_FAMILY_U5xx:
+		if (options & STM32L4_OPTION_DUALBANK) {
+			const uint32_t bank_len = flash_len * 512U;
+			const uint32_t bank2_base = STM32L4_FLASH_BANK1_BASE + bank_len;
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32U5_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+			stm32l4_add_flash(target, bank2_base, bank_len, STM32U5_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+		} else {
+			const uint32_t bank_len = flash_len * 1024U;
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32U5_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
+		}
+		break;
 	default:
 		if (device->flags & STM32L4_FLAG_DUAL_BANK) {
 			if (options & STM32L4_OPTION_DUALBANK) {
 				const uint32_t bank_len = flash_len * 512U;
-				if (device->family == STM32L4_FAMILY_U5xx) {
-					stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32U5_FLASH_BLOCK_SIZE,
-						STM32L4_FLASH_BANK1_BASE + bank_len);
-					stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE + bank_len, bank_len, STM32U5_FLASH_BLOCK_SIZE,
-						STM32L4_FLASH_BANK1_BASE + bank_len);
-				} else {
-					stm32l4_add_flash(
-						target, STM32L4_FLASH_BANK1_BASE, bank_len, 0x0800, STM32L4_FLASH_BANK1_BASE + bank_len);
-					stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE + bank_len, bank_len, 0x0800,
-						STM32L4_FLASH_BANK1_BASE + bank_len);
-				}
+				stm32l4_add_flash(
+					target, STM32L4_FLASH_BANK1_BASE, bank_len, 0x0800, STM32L4_FLASH_BANK1_BASE + bank_len);
+				stm32l4_add_flash(
+					target, STM32L4_FLASH_BANK1_BASE + bank_len, bank_len, 0x0800, STM32L4_FLASH_BANK1_BASE + bank_len);
 			} else {
 				const uint32_t bank_len = flash_len * 1024U;
 				stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, 0x0800, UINT32_MAX);
