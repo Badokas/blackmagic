@@ -76,6 +76,21 @@ const command_s platform_cmd_list[] = {
 	{NULL, NULL, NULL},
 };
 
+// NOLINTNEXTLINE(performance-no-int-to-ptr)
+static const otp_slot_s *const otp_rom = (const otp_slot_s *)OTP_ROM_BASE;
+
+static const otp_slot_s *otp_find_magic(const uint32_t magic)
+{
+	/* Search for a matching slot for the magic */
+	for (size_t slot = 0; slot < 32; ++slot) {
+		/* If the slot matches, return it */
+		if (otp_rom[slot].magic == magic)
+			return otp_rom + slot;
+	}
+	/* If we didn't find a matching slot, return a NULL pointer */
+	return NULL;
+}
+
 void platform_init(void)
 {
 	hwversion = 0;
