@@ -56,6 +56,13 @@
 #define BOOTLOADER_ADDRESS    0x08000000U
 #define TPWR_SOFT_START_STEPS 64U
 
+#define OTP_ROM_BASE (SYSTEM_MEM_BASE + 0x00010000U)
+
+typedef struct otp_slot {
+	uint32_t data[3];
+	uint32_t magic;
+} otp_slot_s;
+
 static void gpio_init(void);
 static void power_timer_init(void);
 static void adc_init(void);
